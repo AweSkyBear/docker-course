@@ -1,0 +1,4 @@
+# The container lives as long as PID 1. Run the server itself, in the foreground, as PID 1.
+services:
+  web:
+    command: ['node', 'server.mjs']

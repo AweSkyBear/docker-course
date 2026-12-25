@@ -1,0 +1,9 @@
+.git
+.env
+*.md
+private-notes.txt
+vendor
+solution
+check.mjs
+Dockerfile*
+.dockerignore

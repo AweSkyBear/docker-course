@@ -1,0 +1,23 @@
+# DO NOT COPY. Every commented line is a mistake that you fix in this lab.
+name: dc-10-insecure
+
+services:
+  web:
+    build: .
+    image: ${WEB_IMAGE:-dc10-web}
+    user: root # "permission denied" went away
+    cap_add: [SYS_ADMIN, NET_ADMIN] # copied from a forum answer
+    security_opt: ['seccomp=unconfined'] # same answer
+    environment:
+      SIGNING_KEY: demo-signing-key-not-a-real-secret # visible to everyone who can inspect
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock # "for a status page". This is root on the host
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:3000'
+    depends_on: [cache]
+    # no read_only, no limits, no no-new-privileges
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - '127.0.0.1:${CACHE_PORT:-6379}:6379' # nobody outside needs it, and it has no password

@@ -1,0 +1,7 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY server.mjs .
+# Create the mount point with the right owner. A new, empty named volume copies it from the image.
+RUN mkdir /data && chown node:node /data
+USER node
+CMD ["node", "server.mjs"]

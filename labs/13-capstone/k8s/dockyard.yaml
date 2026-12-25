@@ -1,0 +1,235 @@
+# Optional milestone M8: the same two images on Kubernetes. See README.md in this folder first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dockyard
+  labels:
+    # The cluster rejects pods that would run as root or keep capabilities.
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-env
+  namespace: dockyard
+data:
+  DB_HOST: db
+  DB_USER: dockyard
+  DB_NAME: dockyard
+  DB_PASSWORD_FILE: /run/secrets/dockyard/db_password
+  REDIS_URL: redis://cache:6379
+---
+# Same nginx config minus the Docker resolver: a Service has a stable IP, so one lookup is enough.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proxy-conf
+  namespace: dockyard
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      server_tokens off;
+      root /usr/share/nginx/html;
+      client_max_body_size 16k;
+      add_header Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'none'" always;
+      add_header X-Content-Type-Options nosniff always;
+      add_header Referrer-Policy no-referrer always;
+      location /api/ {
+        proxy_pass http://api:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      }
+      location = /proxy-health { access_log off; default_type text/plain; return 200 "ok\n"; }
+      location / { try_files $uri $uri/ =404; }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: dockyard }
+spec:
+  clusterIP: None
+  selector: { app: db }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db, namespace: dockyard }
+spec:
+  serviceName: db
+  replicas: 1
+  selector: { matchLabels: { app: db } }
+  template:
+    metadata: { labels: { app: db } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - { name: POSTGRES_USER, value: dockyard }
+            - { name: POSTGRES_DB, value: dockyard }
+            - { name: POSTGRES_PASSWORD_FILE, value: /run/secrets/dockyard/db_password }
+            # A subdirectory, because a fresh volume may contain lost+found and initdb wants it empty.
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, dockyard, -d, dockyard] }
+            periodSeconds: 5
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: secrets, mountPath: /run/secrets/dockyard, readOnly: true }
+      volumes:
+        - { name: secrets, secret: { secretName: dockyard, items: [{ key: db_password, path: db_password }] } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: cache, namespace: dockyard }
+spec:
+  selector: { app: cache }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: cache, namespace: dockyard }
+spec:
+  selector: { matchLabels: { app: cache } }
+  template:
+    metadata: { labels: { app: cache } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+          ports: [{ containerPort: 6379 }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 25m, memory: 32Mi }, limits: { memory: 128Mi } }
+---
+# A Job is immutable. Delete it before applying a new version: kubectl -n dockyard delete job migrate
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate, namespace: dockyard }
+spec:
+  backoffLimit: 10 # retries until the database accepts connections
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: dockyard/dockyard-app:dev
+          command: [node, src/migrate.mjs]
+          envFrom: [{ configMapRef: { name: app-env } }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets/dockyard, readOnly: true }]
+      volumes:
+        - { name: secrets, secret: { secretName: dockyard, items: [{ key: db_password, path: db_password }] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api, namespace: dockyard }
+spec:
+  selector: { app: api }
+  ports: [{ port: 3000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, namespace: dockyard }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      # Without this, a Service called "db" injects DB_PORT=tcp://10.x.x.x:5432 and our config rejects it.
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: api
+          image: dockyard/dockyard-app:dev
+          command: [node, src/api.mjs]
+          envFrom: [{ configMapRef: { name: app-env } }]
+          env:
+            - { name: REQUIRE_ADMIN_TOKEN, value: 'true' }
+            - { name: ADMIN_TOKEN_FILE, value: /run/secrets/dockyard/admin_token }
+          ports: [{ containerPort: 3000 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 3000 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 3000 }, periodSeconds: 10 }
+          # Endpoints are updated while the pod is already stopping. Two seconds let that settle.
+          lifecycle: { preStop: { exec: { command: [sleep, '2'] } } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets/dockyard, readOnly: true }]
+      volumes:
+        - { name: secrets, secret: { secretName: dockyard } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker, namespace: dockyard }
+spec:
+  replicas: 1 # safe to raise: claims use SKIP LOCKED
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: worker
+          image: dockyard/dockyard-app:dev
+          command: [node, src/worker.mjs]
+          envFrom: [{ configMapRef: { name: app-env } }]
+          livenessProbe:
+            exec: { command: [node, src/healthcheck.mjs, worker] }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/dockyard, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: dockyard, items: [{ key: db_password, path: db_password }] } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: proxy, namespace: dockyard }
+spec:
+  selector: { app: proxy }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: proxy, namespace: dockyard }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: proxy } }
+  template:
+    metadata: { labels: { app: proxy } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: nginx
+          image: dockyard/dockyard-proxy:dev
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /proxy-health, port: 8080 }, periodSeconds: 5 }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi } }
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/conf.d, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: conf, configMap: { name: proxy-conf } }
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }

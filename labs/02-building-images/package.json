@@ -1,0 +1,10 @@
+{
+  "name": "quote-board",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A tiny web app to practice building images. It has no dependencies.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

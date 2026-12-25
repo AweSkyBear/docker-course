@@ -1,0 +1,19 @@
+{
+  "name": "Docker course",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "hostRequirements": { "cpus": 4, "memory": "8gb" },
+  "forwardPorts": [8080, 5180],
+  "portsAttributes": {
+    "8080": { "label": "Lab web server" },
+    "5180": { "label": "Course site (npm run docs:dev)" }
+  },
+  "postCreateCommand": "npm install",
+  "customizations": {
+    "vscode": { "extensions": ["ms-azuretools.vscode-containers", "vue.volar"] }
+  }
+}

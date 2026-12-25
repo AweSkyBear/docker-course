@@ -1,0 +1,29 @@
+# Development settings. Compose merges this file into compose.yaml automatically
+# when you run `docker compose` without -f.
+services:
+  web:
+    develop:
+      watch:
+        - action: sync
+          path: ./web/public
+          target: /usr/share/nginx/html
+        - action: sync+restart
+          path: ./web/default.conf
+          target: /etc/nginx/conf.d/default.conf
+
+  api:
+    # node --watch restarts the process whenever a synced file changes.
+    command: ['node', '--watch', '--inspect=0.0.0.0:9229', 'src/server.mjs']
+    ports:
+      - '127.0.0.1:${DEBUG_PORT:-9229}:9229'
+    develop:
+      watch:
+        - action: sync
+          path: ./api/src
+          target: /app/src
+        - action: rebuild
+          path: ./api/package-lock.json
+
+  db:
+    ports:
+      - '127.0.0.1:${DB_PORT:-5433}:5432'

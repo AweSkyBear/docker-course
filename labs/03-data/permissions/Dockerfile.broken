@@ -1,0 +1,6 @@
+# Broken on purpose: /data does not exist in the image, so a new volume mounted there belongs to root.
+FROM node:24-alpine
+WORKDIR /app
+COPY write.mjs .
+USER node
+CMD ["node", "write.mjs"]

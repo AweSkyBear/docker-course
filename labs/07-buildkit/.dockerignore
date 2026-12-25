@@ -1,0 +1,11 @@
+node_modules
+dist
+out
+.git
+.env*
+*.md
+*.txt
+check.mjs
+docker-bake.hcl
+Dockerfile*
+.dockerignore

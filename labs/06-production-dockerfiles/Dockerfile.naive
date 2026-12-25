@@ -1,0 +1,8 @@
+# The version almost everyone writes first. It works. Count the problems before you read the lesson.
+FROM node:24-slim
+WORKDIR /app
+COPY . .
+RUN npm install
+RUN npm run build
+EXPOSE 3000
+CMD ["sh", "start.sh"]

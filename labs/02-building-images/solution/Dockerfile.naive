@@ -1,0 +1,7 @@
+# Works, but every edit repeats the slow install.
+FROM node:24-alpine
+WORKDIR /app
+COPY . .
+RUN node tools/install.mjs
+EXPOSE 3000
+CMD ["node", "server.mjs"]

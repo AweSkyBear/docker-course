@@ -1,0 +1,22 @@
+name: dc-11-case6
+
+services:
+  api:
+    build: .
+    environment:
+      ROLE: api
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 2s
+      timeout: 2s
+      retries: 3
+
+  worker:
+    build: .
+    environment:
+      ROLE: worker
+    depends_on:
+      api:
+        condition: service_healthy

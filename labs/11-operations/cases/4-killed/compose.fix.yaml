@@ -1,0 +1,6 @@
+# The app needs roughly 50 MB for Node plus 150 MB of cache. Give it that and some headroom.
+# (Equally valid: keep the limit and set CACHE_MB to something that fits.)
+services:
+  web:
+    mem_limit: 320m
+    memswap_limit: 320m

@@ -1,0 +1,6 @@
+# Loopback inside the container is private to the container. Listen on every interface instead.
+# (The 127.0.0.1 in `ports:` is a different thing: it limits who can connect on the HOST.)
+services:
+  web:
+    environment:
+      HOST: 0.0.0.0

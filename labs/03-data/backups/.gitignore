@@ -1,0 +1,3 @@
+# Backups are created by the lab; keep the folder, ignore its contents
+*
+!.gitignore

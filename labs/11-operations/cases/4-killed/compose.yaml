@@ -1,0 +1,9 @@
+name: dc-11-case4
+
+services:
+  web:
+    build: .
+    mem_limit: 96m
+    memswap_limit: 96m
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:3000'

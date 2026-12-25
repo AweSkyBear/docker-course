@@ -1,0 +1,30 @@
+# A throwaway environment for the integration tests:
+#   docker compose -f compose.test.yaml up --build --exit-code-from tests
+#   docker compose -f compose.test.yaml down
+name: dc-08-test
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: test-only
+    # In memory and without durability: fast, and gone afterwards. Never do this with data you want to keep.
+    tmpfs: /var/lib/postgresql/data
+    command: ['postgres', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off']
+    healthcheck:
+      # Over TCP: during initialization, Postgres runs a temporary server that listens only on the socket.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  tests:
+    build:
+      context: .
+      target: test
+    command: ['npm', 'run', 'test:integration']
+    environment:
+      DATABASE_URL: postgres://postgres:test-only@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy

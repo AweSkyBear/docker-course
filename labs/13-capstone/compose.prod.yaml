@@ -1,0 +1,75 @@
+# Production overlay. Use it together with the base file:
+#   TAG=<git sha> docker compose --env-file .env.prod -f compose.yaml -f compose.prod.yaml up -d --wait
+# scripts/deploy.sh does this for you, with a backup first and a rollback on failure.
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
+# !reset does not survive a YAML merge (<<), so every service repeats its own "build: !reset null".
+x-app: &app
+  <<: *runtime
+  image: ${REGISTRY:?set REGISTRY, for example ghcr.io/your-name}/dockyard-app:${TAG:?set TAG to a git sha}
+  read_only: true
+  tmpfs: ['/tmp:size=16m']
+
+services:
+  proxy:
+    <<: *runtime
+    build: !reset null # production never builds, it pulls what CI tested
+    image: ${REGISTRY}/dockyard-proxy:${TAG}
+    read_only: true
+    tmpfs: ['/tmp:size=32m']
+    deploy:
+      resources:
+        limits: { cpus: '0.50', memory: 64M, pids: 50 }
+
+  api:
+    <<: *app
+    build: !reset null
+    environment:
+      REQUIRE_ADMIN_TOKEN: 'true'
+      ADMIN_TOKEN_FILE: /run/secrets/admin_token
+      ALLOWED_PRIVATE_TARGETS: ${ALLOWED_PRIVATE_TARGETS:-}
+    secrets: [admin_token]
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 256M, pids: 100 }
+
+  worker:
+    <<: *app
+    build: !reset null
+    environment:
+      ALLOWED_PRIVATE_TARGETS: ${ALLOWED_PRIVATE_TARGETS:-}
+    deploy:
+      resources:
+        limits: { cpus: '0.50', memory: 256M, pids: 100 }
+
+  migrate:
+    <<: *app
+    build: !reset null
+    restart: 'no' # a one-off job: run once, succeed or fail
+    deploy:
+      resources:
+        limits: { cpus: '0.50', memory: 256M, pids: 100 }
+
+  db:
+    <<: *runtime
+    shm_size: 128m
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 512M, pids: 200 }
+
+  cache:
+    <<: *runtime
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 128M, pids: 50 }
+
+secrets:
+  db_password:
+    file: ${DB_PASSWORD_FILE:?set DB_PASSWORD_FILE}
+  admin_token:
+    file: ${ADMIN_TOKEN_FILE:?set ADMIN_TOKEN_FILE}

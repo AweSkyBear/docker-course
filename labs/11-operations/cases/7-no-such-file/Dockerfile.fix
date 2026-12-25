@@ -1,0 +1,10 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY server.mjs .
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+# Belt and braces: strip carriage returns, whatever the checkout did, and set the exec bit.
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
+ && chmod 755 /usr/local/bin/entrypoint.sh
+USER node
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["node", "server.mjs"]

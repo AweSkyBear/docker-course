@@ -1,0 +1,43 @@
+# What runs on the server. It has no `build:` on purpose: the server only runs images that CI has built.
+name: dc-08-prod
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-lab-only-password}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'orders']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    image: ${API_IMAGE:?set API_IMAGE to an image reference with a digest}
+    command: ['node', 'src/migrate.mjs']
+    environment: &env
+      DATABASE_URL: postgres://orders:${DB_PASSWORD:-lab-only-password}@db:5432/orders
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ${API_IMAGE}
+    environment: *env
+    ports:
+      - '127.0.0.1:${API_PORT:-8080}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  db-data:

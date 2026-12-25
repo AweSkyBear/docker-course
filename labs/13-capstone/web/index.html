@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dockyard status</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Dockyard</h1>
+      <p id="summary" role="status">Loading…</p>
+    </header>
+    <main>
+      <ul id="monitors"></ul>
+      <form id="add">
+        <h2>Watch a URL</h2>
+        <label>Name <input name="name" maxlength="80" placeholder="My blog" /></label>
+        <label>URL <input name="url" type="url" required placeholder="https://example.com" /></label>
+        <label>Admin token <input name="token" type="password" autocomplete="off" placeholder="Not needed in development" /></label>
+        <button>Add</button>
+        <p id="message" role="alert"></p>
+      </form>
+    </main>
+  </body>
+</html>

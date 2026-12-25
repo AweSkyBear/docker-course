@@ -1,0 +1,9 @@
+:root { --accent: #1d63ed; }
+body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; }
+h1 { color: var(--accent); }
+ul { list-style: none; padding: 0; }
+li { border-left: 4px solid var(--accent); margin: 1rem 0; padding: 0.25rem 1rem; }
+form { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+input { flex: 1 1 10rem; padding: 0.5rem; }
+button { padding: 0.5rem 1rem; background: var(--accent); color: #fff; border: 0; border-radius: 4px; }
+footer { margin-top: 2rem; color: #666; font-size: 0.85rem; }

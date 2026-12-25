@@ -1,0 +1,146 @@
+# Development stack, and the base for production (see compose.prod.yaml).
+#   docker compose up --build            http://localhost:8080
+#   docker compose watch                 rebuild or sync on every save
+name: dc-13-capstone
+
+# Every service drops all Linux capabilities and cannot gain new ones through setuid binaries.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+x-app: &app
+  <<: *hardened
+  # No image name here: three services exporting one tag at the same time race against each other.
+  # Each gets its own name (dc-13-capstone-api, ...), but the layers are built once and shared.
+  build:
+    context: .
+    target: dev
+  environment: &app-env
+    DB_HOST: db
+    DB_USER: dockyard
+    DB_NAME: dockyard
+    DB_PASSWORD_FILE: /run/secrets/db_password
+    REDIS_URL: redis://cache:6379
+    # The one internal address you may monitor in development, so the demo works offline.
+    ALLOWED_PRIVATE_TARGETS: ${ALLOWED_PRIVATE_TARGETS-api:3000}
+  secrets: [db_password]
+
+services:
+  proxy:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: proxy/Dockerfile
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8080}:8080'
+    networks: [public, app]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/proxy-health']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    develop:
+      watch:
+        - { action: sync, path: ./web, target: /usr/share/nginx/html }
+        - { action: rebuild, path: ./proxy }
+
+  api:
+    <<: *app
+    command: [node, src/api.mjs]
+    networks: [app, data]
+    depends_on: &needs-db
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, node, src/healthcheck.mjs, api]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 15s
+      start_interval: 1s
+    develop:
+      watch: &watch-app
+        - { action: sync+restart, path: ./app/src, target: /app/src }
+        - { action: rebuild, path: ./app/package-lock.json }
+
+  worker:
+    <<: *app
+    command: [node, src/worker.mjs]
+    networks: [data, egress] # egress: the only service that may reach the internet
+    depends_on: *needs-db
+    healthcheck:
+      test: [CMD, node, src/healthcheck.mjs, worker]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+      start_period: 15s
+      start_interval: 1s
+    develop:
+      watch: *watch-app
+
+  migrate:
+    <<: *app
+    command: [node, src/migrate.mjs]
+    networks: [data]
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    <<: *hardened
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    # The entrypoint starts as root, fixes ownership of the data directory, then becomes "postgres".
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment:
+      POSTGRES_USER: dockyard
+      POSTGRES_DB: dockyard
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [data]
+    stop_grace_period: 30s
+    healthcheck:
+      # -h 127.0.0.1: during first-time setup postgres listens on the socket only, so this waits
+      # for the real server.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, dockyard, -d, dockyard]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  cache:
+    <<: *hardened
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    user: redis
+    # A pure cache: nothing on disk, evict old keys instead of growing.
+    command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, 64mb, --maxmemory-policy, allkeys-lru]
+    read_only: true
+    tmpfs: [/data]
+    networks: [data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+
+networks:
+  public: {} # the proxy's published port lives here
+  app: # proxy <-> api
+    internal: true
+  data: # api, worker <-> db, cache
+    internal: true
+  egress: {} # worker -> internet
+
+volumes:
+  db-data: {}
+
+secrets:
+  db_password:
+    file: ${DB_PASSWORD_FILE:-./secrets/dev/db_password.txt}

@@ -1,0 +1,8 @@
+# Start from nothing and allow only what an image needs. A new secret or dump cannot sneak in.
+*
+!app
+!web
+!proxy
+**/node_modules
+**/.env*
+**/*.log

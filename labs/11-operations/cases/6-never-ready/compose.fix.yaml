@@ -1,0 +1,5 @@
+# The check runs INSIDE the container, so it needs the container port, not the published one.
+services:
+  api:
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/healthz']

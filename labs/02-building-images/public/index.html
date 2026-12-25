@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quote board</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <h1 id="title">Quote board</h1>
+    <ul id="quotes"></ul>
+    <form id="form">
+      <input name="text" placeholder="A quote" aria-label="Quote" required />
+      <input name="author" placeholder="Author" aria-label="Author" />
+      <button>Add</button>
+    </form>
+    <footer id="info"></footer>
+    <script type="module">
+      const $ = (id) => document.getElementById(id)
+      const get = (url) => fetch(url).then((r) => r.json())
+
+      async function showQuotes() {
+        const items = (await get('/api/quotes')).map((q) => {
+          const li = document.createElement('li')
+          li.textContent = `“${q.text}” (${q.author})`
+          return li
+        })
+        $('quotes').replaceChildren(...items)
+      }
+
+      const info = await get('/api/info')
+      document.title = $('title').textContent = info.title
+      document.documentElement.style.setProperty('--accent', info.color)
+      $('info').textContent = `Version ${info.version}, dependencies installed: ${info.installedAt ?? 'never'}`
+
+      $('form').addEventListener('submit', async (event) => {
+        event.preventDefault()
+        const quote = Object.fromEntries(new FormData(event.target))
+        await fetch('/api/quotes', { method: 'POST', body: JSON.stringify(quote) })
+        event.target.reset()
+        await showQuotes()
+      })
+      await showQuotes()
+    </script>
+  </body>
+</html>

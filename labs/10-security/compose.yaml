@@ -1,0 +1,61 @@
+# The hardened version. Compare: docker compose -f compose.insecure.yaml config
+name: dc-10-security
+
+# Shared by both services, so that no service can forget a line
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 100
+  cpus: 0.5
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *hardened
+    build: .
+    image: ${WEB_IMAGE:-dc10-web}
+    user: '1000:1000' # the image says so too; this protects against a changed image
+    mem_limit: 192m
+    memswap_limit: 192m
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    environment:
+      SIGNING_KEY_FILE: /run/secrets/signing_key
+    secrets: [signing_key]
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:3000'
+    networks: [front, back]
+    depends_on:
+      cache: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO', '/dev/null', 'http://127.0.0.1:3000/healthz']
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  cache:
+    <<: *hardened
+    image: redis:7-alpine
+    # Skips the entrypoint's root phase (chown + switch user), which needs capabilities
+    user: '999:1000'
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '32mb']
+    mem_limit: 64m
+    memswap_limit: 64m
+    tmpfs:
+      - /data:size=16m,uid=999,gid=1000,mode=700,noexec,nosuid,nodev
+    networks: [back]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+networks:
+  front: {}
+  back:
+    internal: true # no route to the outside
+
+secrets:
+  signing_key:
+    file: ./secrets/signing_key.txt

@@ -1,0 +1,8 @@
+# Exercise 5: the image from the lab, plus a check at start-up.
+# Build with the solution folder as context:
+#   docker build -t dc02-quotes:strict -f solution/Dockerfile.entrypoint solution
+ARG BASE=dc02-quotes:1.0.0
+FROM $BASE
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node", "server.mjs"]

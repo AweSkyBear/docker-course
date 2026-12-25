@@ -1,0 +1,20 @@
+{
+  "name": "dockyard-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dockyard API and worker: one image, two commands",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "api": "node src/api.mjs",
+    "worker": "node src/worker.mjs",
+    "migrate": "node src/migrate.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "redis": "^6.4.0"
+  }
+}

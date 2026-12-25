@@ -1,0 +1,5 @@
+# localhost inside `shop` is `shop`. The other container is reachable by its service name.
+services:
+  shop:
+    environment:
+      PRICES_URL: http://prices:4000/

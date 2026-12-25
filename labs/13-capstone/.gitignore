@@ -1,0 +1,7 @@
+# Real secrets and dumps never enter git. secrets/dev holds an obviously fake one, on purpose.
+secrets/*
+!secrets/dev/
+backups/
+.env.prod
+.deployed-tag
+node_modules/

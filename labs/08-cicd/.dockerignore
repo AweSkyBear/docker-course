@@ -1,0 +1,10 @@
+node_modules
+.git
+.env*
+.deploy
+*.md
+*.mjs
+compose*.yaml
+github-workflow
+Dockerfile*
+.dockerignore
